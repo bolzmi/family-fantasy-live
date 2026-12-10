@@ -4,6 +4,7 @@ on:
   schedule:
     - cron: '17 * * * *'
   push:
+    branches: [main]
     paths:
       - 'mango-scoreboard/render.py'
       - '.github/workflows/mango-scoreboard.yml'
@@ -21,6 +22,8 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
