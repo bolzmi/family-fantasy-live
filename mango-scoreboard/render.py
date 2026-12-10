@@ -9,7 +9,7 @@ from urllib.request import urlopen
 from unicodedata import category
 from zoneinfo import ZoneInfo
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 LEAGUE = "1392346581944012800"
 API = "https://api.sleeper.app/v1"
@@ -20,8 +20,7 @@ MUTED = "#e0c6e1"
 GOLD = "#fbd490"
 ROSE = "#f6abd0"
 TEAL = "#9be1d9"
-PLUM = "#332344"
-BORDER = "#755482"
+ART = Path(__file__).with_name("christmas-art.jpg")
 
 def fetch(path):
     with urlopen(f"{API}/{path}", timeout=40) as response:
@@ -39,8 +38,9 @@ def load():
     return week, league, users, rosters, {week: results[0]}, results[1:-1], results[-1]
 
 @lru_cache
-def font(size, bold=False):
-    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+def font(size, bold=False, serif=False):
+    family = "DejaVuSerif" if serif else "DejaVuSans"
+    name = f"{family}{'-Bold' if bold else ''}.ttf"
     return ImageFont.truetype(name, size)
 
 def render(data, now, demo=False):
@@ -63,39 +63,53 @@ def render(data, now, demo=False):
     def player(pid):
         p = players.get(str(pid), {})
         return p.get("full_name") or " ".join(filter(None, (p.get("first_name"), p.get("last_name")))) or str(pid)
-    img = Image.new("RGB", (1920, 1080))
-    d = ImageDraw.Draw(img)
-    for y in range(1080):
-        fraction = y / 1079
-        tint = tuple(round(a + (b-a)*fraction) for a, b in zip((48, 26, 57), (19, 32, 49)))
-        d.line((0, y, 1920, y), fill=tint)
-    def text(x, y, s, size, color=CREAM, bold=False, width=None, anchor="lt", minimum=None):
-        f = font(size, bold)
+    with Image.open(ART) as art:
+        img = ImageOps.fit(art.convert("RGB"), (1920, 1080), method=Image.Resampling.LANCZOS)
+    img = Image.blend(img, Image.new("RGB", img.size, "#190f25"), 0.32)
+    d = ImageDraw.Draw(img, "RGBA")
+
+    def diamond(x, y, radius, fill):
+        d.polygon(((x, y-radius), (x+radius, y), (x, y+radius), (x-radius, y)), fill=fill)
+
+    def text(x, y, s, size, color=CREAM, bold=False, width=None, anchor="lt", minimum=None, serif=False):
+        f = font(size, bold, serif)
         s = str(s).replace("\n", " ")
         if minimum and width:
             while size > minimum and d.textlength(s, font=f) > width:
                 size -= 1
-                f = font(size, bold)
+                f = font(size, bold, serif)
         if width and d.textlength(s, font=f) > width:
             while s and d.textlength(s + "…", font=f) > width:
                 s = s[:-1]
             s = s.rstrip() + "…"
         d.text((x, y), s, font=f, fill=color, anchor=anchor)
-    def panel(rect):
-        d.rounded_rectangle(rect, radius=25, fill=PLUM, outline=BORDER, width=2)
-    d.rectangle((0, 0, 1920, 7), fill=GOLD)
-    for start, end, shade in [(72, 399, ROSE), (399, 728, GOLD), (728, 1056, TEAL)]:
-        d.rectangle((start, 185, end, 189), fill=shade)
-    text(76, 48, "BOLZ FAMILY", 31, GOLD, True)
-    text(72, 97, "Fantasy football", 67, CREAM, True)
-    text(1840, 57, f"{league.get('season', '')}  /  WEEK {week}", 30, TEAL, True, anchor="rt")
-    text(1840, 112, now.astimezone(CENTRAL).strftime("Updated %b %d, %I:%M %p CT").replace(" 0", " "), 27, MUTED, anchor="rt")
+    def panel(rect, fill, accent):
+        left, top, right, bottom = rect
+        d.rounded_rectangle((left+5, top+7, right+5, bottom+7), 27, fill=(12, 6, 20, 155))
+        d.rounded_rectangle(rect, 27, fill=fill, outline=accent, width=2)
+        d.rounded_rectangle((left+8, top+8, right-8, bottom-8), 20, outline=(255, 223, 182, 45))
+        for x, y in ((left+15, top+15), (right-15, top+15),
+                     (left+15, bottom-15), (right-15, bottom-15)):
+            diamond(x, y, 4, accent)
+
+    panel((72, 34, 1848, 191), (34, 17, 40, 219), GOLD)
+    text(106, 61, "B O L Z   F A M I L Y", 22, GOLD, True)
+    text(106, 100, "Fantasy Football", 64, CREAM, True, serif=True)
+    d.line((784, 114, 1284, 114), fill=(253, 206, 134, 110), width=2)
+    for x, y, radius, shade in [(989, 114, 6, ROSE), (1034, 114, 11, GOLD), (1079, 114, 6, TEAL)]:
+        diamond(x, y, radius, shade)
+    d.rounded_rectangle((1408, 57, 1814, 109), radius=24, fill="#244a50", outline=TEAL, width=1)
+    text(1611, 72, f"{league.get('season', '')}    /    WEEK {week}", 25, TEAL, True, anchor="mt")
+    timestamp = now.astimezone(CENTRAL).strftime("Updated %b %d, %I:%M %p CT").replace(" 0", " ")
+    text(1811, 128, timestamp, 23, CREAM, anchor="rt")
     if demo:
-        text(1840, 159, "LAYOUT SAMPLE", 24, GOLD, True, anchor="rt")
-    panel((72, 220, 922, 1004))
-    panel((946, 220, 1848, 738))
-    panel((946, 758, 1848, 1004))
-    text(104, 252, "Standings", 42, ROSE, True)
+        text(1811, 156, "LAYOUT SAMPLE", 19, GOLD, True, anchor="rt")
+
+    panel((72, 215, 922, 1004), (41, 19, 49, 242), "#eea9cc")
+    panel((946, 215, 1848, 738), (12, 40, 47, 240), "#8cddd3")
+    panel((946, 758, 1848, 1004), (54, 23, 37, 240), "#edbd80")
+    text(104, 247, "Standings", 44, ROSE, True, serif=True)
+    d.line((104, 308, 890, 308), fill=(246, 171, 208, 135), width=1)
     text(104, 322, "RK", 24, MUTED, True)
     text(175, 322, "TEAM", 24, MUTED, True)
     text(750, 322, "W–L–T", 24, MUTED, True, anchor="rt")
@@ -106,7 +120,7 @@ def render(data, now, demo=False):
     for rank, r in enumerate(order, 1):
         y = 360 + (rank - 1) * row
         if rank % 2 == 0:
-            d.rounded_rectangle((92, y, 902, y + row - 3), radius=8, fill="#463050")
+            d.rounded_rectangle((92, y, 902, y + row - 3), radius=8, fill=(129, 69, 128, 74))
         baseline = y + max(3, (row-size)//2)
         s = r["settings"]
         text(104, baseline, rank, size, GOLD)
@@ -114,7 +128,8 @@ def render(data, now, demo=False):
         text(750, baseline, "–".join(str(s.get(k, 0)) for k in ("wins", "losses", "ties")), size, anchor="rt")
         text(888, baseline, f"{points(r):,.1f}", size, anchor="rt")
 
-    text(978, 252, f"Week {week} matchups", 42, TEAL, True)
+    text(978, 247, "Matchups", 44, TEAL, True, serif=True)
+    d.line((978, 308, 1818, 308), fill=(155, 225, 217, 140), width=1)
     groups = {}
     for entry in matches.get(week) or []:
         matchup_id = entry.get("matchup_id")
@@ -127,11 +142,12 @@ def render(data, now, demo=False):
     matchup_size = max(16, min(28, gap - 10))
     for i, (left, right) in enumerate(pairings):
         y = 322 + i * gap
-        if i % 2 == 0:
-            d.rounded_rectangle((966, y, 1828, y + gap - 4), radius=8, fill="#493353")
+        d.rounded_rectangle((973, y, 1370, y + gap - 5), radius=12, fill=(144, 54, 108, 113))
+        d.rounded_rectangle((1424, y, 1821, y + gap - 5), radius=12, fill=(31, 118, 113, 113))
+        diamond(1397, y + (gap-5)//2, 20, "#5d403d")
         baseline = y + (gap - matchup_size) // 2
         text(1355, baseline, names.get(left, f"Team {left}"), matchup_size, width=361, anchor="rt", minimum=22)
-        text(1397, baseline, "v", matchup_size, GOLD, True, anchor="mt")
+        text(1397, y + (gap-5-17)//2, "v", min(matchup_size, 21), GOLD, True, anchor="mt")
         text(1439, baseline, names.get(right, f"Team {right}"), matchup_size, width=360, minimum=22)
     if byes:
         text(978, 326 + len(pairings) * gap, "Bye · " + ", ".join(names.get(r, f"Team {r}") for r in byes),
@@ -139,7 +155,7 @@ def render(data, now, demo=False):
     if not lines:
         text(978, 337, "No matchups posted for this week", 29, MUTED)
 
-    text(978, 783, "Recent moves", 34, GOLD, True)
+    text(978, 780, "Recent moves", 36, GOLD, True, serif=True)
     cutoff = (now - timedelta(days=7)).timestamp() * 1000
     unique = {t["transaction_id"]: t for batch in transactions for t in batch if t.get("status") == "complete" and t.get("status_updated", 0) >= cutoff}
     moves = sorted(unique.values(), key=lambda t: t["status_updated"], reverse=True)[:3]
@@ -159,9 +175,11 @@ def render(data, now, demo=False):
         else:
             headline = ("Waiver" if kind == "waiver" else "Roster move") + "  ·  " + ", ".join(teams)
             desc = "  /  ".join(filter(None, ("Added " + ", ".join(added) if added else "", "Dropped " + ", ".join(dropped) if dropped else ""))) or "Transaction completed"
-        text(978, y, headline, 21, ROSE, True, width=755)
+        diamond(980, y + 8, 4, GOLD)
+        text(994, y, headline, 21, ROSE, True, width=740)
         text(1818, y, day, 20, MUTED, anchor="rt")
-        text(978, y+23, desc, 22, CREAM, width=834)
+        text(994, y+23, desc, 22, CREAM, width=818)
+    text(1848, 1033, "League data from Sleeper", 21, CREAM, anchor="rt")
     return img
 
 def main():
@@ -180,7 +198,7 @@ def main():
     img = render(data, now, bool(opts.fixture))
     opts.output.parent.mkdir(parents=True, exist_ok=True)
     tmp = opts.output.with_suffix(".tmp")
-    img.save(tmp, "PNG", optimize=True)
+    img.quantize(colors=256, method=Image.Quantize.MEDIANCUT).save(tmp, "PNG", optimize=True)
     tmp.replace(opts.output)
 
 if __name__ == "__main__":
